@@ -1,0 +1,355 @@
+DECLARE @CurrentMonth INT = 2, 
+        @CurrentYear INT = 2025;
+
+DECLARE @TargetMonth INT,
+        @TargetYear INT,
+        @staffIsSelected BIT = 1,
+        @consultantIsSelected BIT = 1,
+        @isActive BIT = 1, 
+        @empresas NVARCHAR(MAX) = '';
+
+IF @CurrentMonth = 1
+BEGIN
+    SET @TargetMonth = 12;
+    SET @TargetYear = @CurrentYear - 1;
+END
+ELSE
+BEGIN
+    SET @TargetMonth = @CurrentMonth - 1;
+    SET @TargetYear = @CurrentYear;
+END
+
+DECLARE @StartDate DATE = CAST(CAST(@TargetYear AS VARCHAR(4)) + '-' + CAST(@TargetMonth AS VARCHAR(2)) + '-01' AS DATE);
+
+IF OBJECT_ID('tempdb..#tmp') IS NOT NULL DROP TABLE #tmp;
+
+CREATE TABLE #tmp (
+    [EMPID] VARCHAR(50),
+    [TIMESHEETMASTERID] INT,
+    [EMPLEADO] VARCHAR(100),
+    [F_ALTA] DATETIME,
+    [F_BAJA] DATETIME,
+    [COMERCIAL] NVARCHAR(100),
+    [CLIENTE] VARCHAR(70),
+    [HORAS_IMPUTADAS] float,
+    [HORAS_QUE_DEBERIA_HACER] float,
+    [VACACIONES_DISFRUTADAS] float,
+    [HORAS+VACACIONES] float,
+    [HORAS_RESTANTES_IMPUTAR] float,
+    [SOLOPERMISOS] VARCHAR(MAX),
+    [SOLOBAJAS] VARCHAR(MAX),
+    PERMISOS VARCHAR(MAX),
+    [OBSERVACIONES] VARCHAR(50),
+    [ESTADO] VARCHAR(50)
+);
+
+CREATE CLUSTERED INDEX IX_tmp_EmpID ON #tmp(EMPID);
+
+IF (@consultantIsSelected = 1 AND @empresas = '')
+BEGIN
+    INSERT INTO #tmp ([EMPID], [TIMESHEETMASTERID], [EMPLEADO], [F_ALTA], [F_BAJA], [COMERCIAL], [CLIENTE], [HORAS_IMPUTADAS], [HORAS_QUE_DEBERIA_HACER], [VACACIONES_DISFRUTADAS], [HORAS+VACACIONES], [HORAS_RESTANTES_IMPUTAR], [ESTADO], [SOLOPERMISOS], [SOLOBAJAS])
+    SELECT DISTINCT y.EmpID, TimesheetMasterID, y.EmployeeName, y.StartDate, y.EndDate, ISNULL(u.UserName, '') as CommercialName, m.ClientName, m.RegisteredHours, m.LabourHours, m.RegisteredHolidayHours, m.TotalHours, m.RemainingHours, m.[Status], m.Permisos, m.Bajas
+    FROM tbl_Timesheet_DashboardConsultantsYearly y
+    INNER JOIN tbl_Timesheet_DashboardConsultantsMonthly m ON y.EmpID = m.EmpID
+    FULL OUTER JOIN tbl_RegEmpUser u ON (u.FirstName + ' ' + u.MiddleName + ' ' + u.LastName) = y.CommercialName
+    JOIN aspnet_Users a ON a.UserName = u.UserName
+    JOIN JobsDb_Comercial com ON a.Initials = com.Name
+    JOIN tbl_Employee e ON com.ComercialID = e.ComercialID AND e.EmpID = y.EmpID AND e.Status = 'ACTIVE'
+    WHERE m.[month] = @TargetMonth AND m.[year] = @TargetYear AND y.[year] = @TargetYear
+        AND (ISNULL(y.StartDate, '1-1-1000') <= dbo.ufnLastDateOfMonth(@StartDate))
+        AND ((y.EndDate IS NULL OR y.EndDate > GETDATE()) AND @isActive = 1) 
+END
+
+IF(@consultantIsSelected = 1 AND @empresas != '')
+BEGIN
+    INSERT INTO #tmp ([EMPID], [TIMESHEETMASTERID], [EMPLEADO], [F_ALTA], [F_BAJA], [COMERCIAL], [CLIENTE], [HORAS_IMPUTADAS], [HORAS_QUE_DEBERIA_HACER], [VACACIONES_DISFRUTADAS], [HORAS+VACACIONES], [HORAS_RESTANTES_IMPUTAR], [ESTADO], [SOLOPERMISOS], [SOLOBAJAS])
+    SELECT DISTINCT y.EmpID, TimesheetMasterID, y.EmployeeName, y.StartDate, y.EndDate, ISNULL(u.UserName, '') as CommercialName, m.ClientName, m.RegisteredHours, m.LabourHours, m.RegisteredHolidayHours, m.TotalHours, m.RemainingHours, m.[Status], m.Permisos, m.Bajas
+    FROM tbl_Timesheet_DashboardConsultantsYearly y
+    INNER JOIN tbl_Timesheet_DashboardConsultantsMonthly m ON y.EmpID = m.EmpID
+    INNER JOIN tbl_Legal_Companies c ON c.CompanyCode = y.CompanyName
+    FULL OUTER JOIN tbl_RegEmpUser u ON (u.FirstName + ' ' + u.MiddleName + ' ' + u.LastName) = y.CommercialName
+    JOIN aspnet_Users a ON a.UserName = u.UserName
+    JOIN JobsDb_Comercial com ON a.Initials = com.Name
+    JOIN tbl_Employee e ON com.ComercialID = e.ComercialID AND e.EmpID = y.EmpID AND e.Status = 'ACTIVE'
+    WHERE m.[month] = @TargetMonth AND m.[year] = @TargetYear AND y.[year] = @TargetYear
+        AND (ISNULL(y.StartDate, '1-1-1000') <= dbo.ufnLastDateOfMonth(@StartDate))
+        AND ((y.EndDate IS NULL OR y.EndDate > GETDATE()) AND @isActive = 1)
+        AND (c.Nombre = @empresas)
+END
+
+IF (@staffIsSelected = 1 AND @empresas = '')
+BEGIN
+    INSERT INTO #tmp ([EMPID], [TIMESHEETMASTERID], [EMPLEADO], [F_ALTA], [F_BAJA], [COMERCIAL], [CLIENTE], [HORAS_IMPUTADAS], [HORAS_QUE_DEBERIA_HACER], [VACACIONES_DISFRUTADAS], [HORAS+VACACIONES], [HORAS_RESTANTES_IMPUTAR], [ESTADO], [SOLOPERMISOS], [SOLOBAJAS])
+    SELECT DISTINCT y.EmpID, m.TimesheetMasterID, y.EmployeeName, y.StartDate, y.EndDate, ISNULL(u.UserName, '') as CommercialName, y.CompanyName, m.RegisteredHours, m.LabourHours, m.RegisteredHolidayHours, m.TotalHours, m.RemainingHours, m.[Status], m.Permisos, m.Bajas
+    FROM tbl_Timesheet_DashboardStaffYearly y
+    INNER JOIN tbl_Timesheet_DashboardStaffMonthly m ON y.EmpID = m.EmpID
+    FULL OUTER JOIN tbl_RegEmpUser u ON (u.FirstName + ' ' + u.MiddleName + ' ' + u.LastName) = y.CommercialName
+    JOIN aspnet_Users a ON a.UserName = u.UserName
+    JOIN JobsDb_Comercial com ON a.Initials = com.Name
+    JOIN tbl_Employee e ON com.ComercialID = e.ComercialID AND e.EmpID = y.EmpID AND e.Status = 'ACTIVE'
+    WHERE m.[month] = @TargetMonth AND m.[year] = @TargetYear AND y.[year] = @TargetYear
+        AND (ISNULL(y.StartDate, '1-1-1000') <= dbo.ufnLastDateOfMonth(@StartDate))
+        AND ((y.EndDate IS NULL OR y.EndDate > GETDATE()) AND @isActive = 1)
+END
+
+IF (@staffIsSelected = 1 AND @empresas != '')
+BEGIN
+    INSERT INTO #tmp ([EMPID], [TIMESHEETMASTERID], [EMPLEADO], [F_ALTA], [F_BAJA], [COMERCIAL], [CLIENTE], [HORAS_IMPUTADAS], [HORAS_QUE_DEBERIA_HACER], [VACACIONES_DISFRUTADAS], [HORAS+VACACIONES], [HORAS_RESTANTES_IMPUTAR], [ESTADO], [SOLOPERMISOS], [SOLOBAJAS])
+    SELECT DISTINCT y.EmpID, m.TimesheetMasterID, y.EmployeeName, y.StartDate, y.EndDate, ISNULL(u.UserName, '') as CommercialName, y.CompanyName, m.RegisteredHours, m.LabourHours, m.RegisteredHolidayHours, m.TotalHours, m.RemainingHours, m.[Status], m.Permisos, m.Bajas
+    FROM tbl_Timesheet_DashboardStaffYearly y
+    INNER JOIN tbl_Timesheet_DashboardStaffMonthly m ON y.EmpID = m.EmpID
+    INNER JOIN tbl_Legal_Companies c ON c.CompanyCode = y.CompanyName
+    FULL OUTER JOIN tbl_RegEmpUser u ON (u.FirstName + ' ' + u.MiddleName + ' ' + u.LastName) = y.CommercialName
+    JOIN aspnet_Users a ON a.UserName = u.UserName
+    JOIN JobsDb_Comercial com ON a.Initials = com.Name
+    JOIN tbl_Employee e ON com.ComercialID = e.ComercialID AND e.EmpID = y.EmpID AND e.Status = 'ACTIVE'
+    WHERE m.[month] = @TargetMonth AND m.[year] = @TargetYear AND y.[year] = @TargetYear
+        AND (ISNULL(y.StartDate, '1-1-1000') <= dbo.ufnLastDateOfMonth(@StartDate))
+        AND ((y.EndDate IS NULL OR y.EndDate > GETDATE()) AND @isActive = 1)
+        AND (c.Nombre = @empresas)
+END
+
+UPDATE #tmp
+SET PERMISOS = 
+    CASE
+        WHEN [SOLOPERMISOS] <> '' AND [SOLOBAJAS] = '' THEN [SOLOPERMISOS]
+        WHEN [SOLOPERMISOS] = '' AND [SOLOBAJAS] <> '' THEN [SOLOBAJAS]
+        WHEN [SOLOPERMISOS] <> '' AND [SOLOBAJAS] <> '' THEN ([SOLOPERMISOS] + '; ' + [SOLOBAJAS])
+        ELSE ''
+    END;
+
+SELECT
+    t.[EMPID],
+    t.[EMPLEADO],
+    t.[CLIENTE],
+    t.[HORAS_IMPUTADAS],
+    t.[HORAS_QUE_DEBERIA_HACER],
+     ABS(t.[HORAS_RESTANTES_IMPUTAR]) AS [HORAS_RESTANTES_IMPUTAR],  
+    ed.EmailTrabajo
+FROM
+    #tmp t
+LEFT JOIN [dbo].[tbl_EmployeeDetails] ed 
+    ON t.EMPID COLLATE DATABASE_DEFAULT = ed.EmpID COLLATE DATABASE_DEFAULT
+WHERE 
+    t.F_ALTA IS NOT NULL 
+    AND t.EMPLEADO IS NOT NULL
+    AND ABS(t.HORAS_RESTANTES_IMPUTAR) > 0.01
+ORDER BY 
+    t.HORAS_RESTANTES_IMPUTAR DESC;
+
+-- Declaración de variables para el cursor y el envío de correos
+DECLARE @Mail_EmpID VARCHAR(50);
+DECLARE @Mail_Nombre VARCHAR(100);
+DECLARE @Mail_Email VARCHAR(200);
+DECLARE @Mail_Horas FLOAT;
+DECLARE @Mail_Subject NVARCHAR(255);
+DECLARE @Mail_Body NVARCHAR(MAX);
+DECLARE @Mail_HTML_Template NVARCHAR(MAX);
+
+-- Definimos la plantilla HTML base (Reemplazando las comillas simples ' por dobles '' para evitar errores de SQL)
+-- He insertado marcadores especiales: {{NOMBRE}} y {{HORAS}}
+SET @Mail_HTML_Template = N'<!DOCTYPE html>
+<html lang="es" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <title>Aviso de Imputación de Horas</title>
+
+    <style>
+        /* Reset básico */
+        html, body {
+            margin: 0 auto !important;
+            padding: 0 !important;
+            height: 100% !important;
+            width: 100% !important;
+            background-color: #f6f6f6;
+        }
+
+        * {
+            -ms-text-size-adjust: 100%;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        div[style*="margin: 16px 0"] {
+            margin: 0 !important;
+        }
+
+        table, td {
+            mso-table-lspace: 0pt !important;
+            mso-table-rspace: 0pt !important;
+        }
+
+        table {
+            border-spacing: 0 !important;
+            border-collapse: collapse !important;
+            table-layout: fixed !important;
+            margin: 0 auto !important;
+        }
+
+        img {
+            -ms-interpolation-mode: bicubic;
+        }
+
+        /* Estilos específicos para la alerta */
+        .alert-box {
+            background-color: #fff3cd;
+            border: 1px solid #ffeeba;
+            color: #856404;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 4px;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        /* Medias Queries */
+        @media screen and (max-width: 600px) {
+            .email-container {
+                width: 100% !important;
+                margin: auto !important;
+            }
+
+            .fluid-img {
+                width: 100% !important;
+                max-width: 100% !important;
+                height: auto !important;
+            }
+        }
+    </style>
+</head>
+
+<body width="100%" style="margin: 0; padding: 0 !important; mso-line-height-rule: exactly; background-color: #f6f6f6;">
+    <center style="width: 100%; background-color: #f6f6f6;">
+
+        <!-- Texto de previsualización (Preheader) -->
+        <div style="display:none;font-size:1px;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;mso-hide:all;font-family: sans-serif;">
+            Aviso importante: Pendiente imputación de horas en plataforma corporativa.
+        </div>
+
+        <!-- Contenedor Principal (Max 600px) -->
+        <table align="center" role="presentation" cellspacing="0" cellpadding="0" border="0" width="600" style="margin: auto;" class="email-container">
+
+            <!-- Espacio superior -->
+            <tr>
+                <td style="padding: 20px 0;"></td>
+            </tr>
+
+            <!-- CAJA DE CONTENIDO -->
+            <tr>
+                <td style="background-color: #ffffff; padding: 40px 30px; border-radius: 4px; border: 1px solid #dddddd;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+
+                        <!-- Título -->
+                        <tr>
+                            <td style="font-family: Arial, sans-serif; font-size: 22px; color: #d9534f; font-weight: bold; text-align: left; padding-bottom: 20px; border-bottom: 1px solid #eeeeee;">
+                                Aviso de Imputación de Horas
+                            </td>
+                        </tr>
+
+                        <!-- Saludo y Cuerpo -->
+                        <tr>
+                            <td style="padding-top: 20px; font-family: Arial, sans-serif; font-size: 15px; line-height: 24px; color: #555555; text-align: left;">
+                                <p style="margin: 0 0 15px 0;"><strong>Estimado/a {{NOMBRE}},</strong></p>
+
+                                <p style="margin: 0 0 15px 0;">Ha saltado la alerta de que no has realizado la correspondiente imputación de horas en la plataforma corporativa.</p>
+
+                                <!-- CAJA DESTACADA PARA EL DATO -->
+                                <div class="alert-box" style="background-color: #fff3cd; border: 1px solid #ffeeba; color: #856404; padding: 15px; margin: 20px 0; border-radius: 4px; text-align: center;">
+                                    <strong>Horas pendientes de imputar:</strong><br />
+                                    <span style="font-size: 18px; color: #d9534f;">{{HORAS}}</span>
+                                </div>
+
+                                <p style="margin: 0 0 15px 0;">Te recordamos que es <strong>obligatorio</strong> imputar en la plataforma las horas correspondientes, incluyendo las vacaciones, a efectos de control interno y cumplimiento normativo.</p>
+
+                                <p style="margin: 0 0 15px 0;">Esta práctica no solo forma parte de los procedimientos internos establecidos, sino que además responde a lo estipulado en el <strong>Artículo 34.9 del Estatuto de los Trabajadores</strong>, que obliga al registro diario de la jornada laboral, incluyendo el control de ausencias justificadas como vacaciones.</p>
+
+                                <p style="margin: 0 0 15px 0;">Rogamos que se regularicen dichas imputaciones a la mayor brevedad posible y, en caso de estar efectivamente de vacaciones, se registre correctamente el periodo y la solicitud en las plataformas correspondientes (<strong>E-MANAGE</strong> y <strong>E-TIME</strong>).</p>
+
+                                <p style="margin: 0 0 15px 0; color: #d9534f;">La falta de imputación puede conllevar incidencias administrativas que preferimos evitar.</p>
+
+                                <p style="margin: 0 0 15px 0;">Quedamos a disposición para cualquier duda o incidencia técnica que impida la correcta imputación.</p>
+                            </td>
+                        </tr>
+
+                        <!-- Firma -->
+                        <tr>
+                            <td style="padding-top: 20px; border-top: 1px solid #eeeeee; font-family: Arial, sans-serif; font-size: 15px; line-height: 24px; color: #555555;">
+                                <p style="margin: 0;">Atentamente,</p>
+                                <p style="margin: 0; font-weight: bold;">El Equipo de Recursos Humanos</p> <!-- O el nombre de tu departamento -->
+                            </td>
+                        </tr>                       
+
+                    </table>
+                </td>
+            </tr>
+
+            <!-- FOOTER -->
+            <tr>
+                <td style="padding: 20px; font-family: Arial, sans-serif; font-size: 11px; line-height: 18px; color: #999999; text-align: center;">
+                    <p style="margin: 0;">Este es un mensaje automático generado por el sistema de control de jornada.</p>
+                </td>
+            </tr>
+
+        </table>
+    </center>
+</body>
+</html>';
+
+-- Declaramos el cursor para recorrer los empleados que deben horas
+DECLARE CursorEmails CURSOR FOR 
+SELECT top 1
+    t.EMPID,
+    t.EMPLEADO,
+    ed.EmailTrabajo,
+    ABS(t.HORAS_RESTANTES_IMPUTAR)
+FROM 
+    #tmp t
+LEFT JOIN [dbo].[tbl_EmployeeDetails] ed 
+    ON t.EMPID COLLATE DATABASE_DEFAULT = ed.EmpID COLLATE DATABASE_DEFAULT
+WHERE 
+    t.F_ALTA IS NOT NULL 
+    AND t.EMPLEADO IS NOT NULL
+    AND ABS(t.HORAS_RESTANTES_IMPUTAR) > 0.01
+    AND ed.EmailTrabajo IS NOT NULL -- Importante: No intentar enviar si no tiene email
+    AND ed.EmailTrabajo LIKE '%@%.%' -- Validación básica de formato email
+
+OPEN CursorEmails;
+
+FETCH NEXT FROM CursorEmails INTO @Mail_EmpID, @Mail_Nombre, @Mail_Email, @Mail_Horas;
+
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    -- 1. Preparar el Asunto
+    SET @Mail_Subject = 'Aviso Importante: ' + CAST(@Mail_Horas AS VARCHAR(20)) + ' Horas pendientes de imputar - ' + @Mail_Nombre;
+
+    -- 2. Preparar el Cuerpo del Mensaje (Reemplazo dinámico)
+    SET @Mail_Body = REPLACE(@Mail_HTML_Template, '{{NOMBRE}}', @Mail_Nombre);
+    SET @Mail_Body = REPLACE(@Mail_Body, '{{HORAS}}', CAST(@Mail_Horas AS VARCHAR(20)));
+
+    -- 3. Enviar el correo
+    -- NOTA: Asegúrate de cambiar 'Nombre_Perfil_DatabaseMail' por tu perfil real configurado en el servidor
+    BEGIN TRY
+       EXEC msdb.dbo.sp_send_dbmail 
+				@profile_name = 'eManage',
+				@recipients= 'andres.lacruz.ext@newryglobal.com', 
+				@subject = @Mail_Subject, 
+				@body = @Mail_Body, 
+				@body_format = 'HTML';       
+            
+        PRINT 'Correo enviado a: ' + @Mail_Email;
+    END TRY
+    BEGIN CATCH
+        PRINT 'Error enviando correo a: ' + @Mail_Email + '. Error: ' + ERROR_MESSAGE();
+    END CATCH
+
+    -- Siguiente registro
+    FETCH NEXT FROM CursorEmails INTO @Mail_EmpID, @Mail_Nombre, @Mail_Email, @Mail_Horas;
+END
+
+CLOSE CursorEmails;
+DEALLOCATE CursorEmails;
+
+-- Limpieza final
+DROP TABLE #tmp;    
